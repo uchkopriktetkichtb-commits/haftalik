@@ -170,7 +170,7 @@ function ask(t){return new Promise(r=>{$("aTxt").textContent=t;$("askM").classLi
 
 // ---------- ҳафта ----------
 let WK,WS,WE,meta;
-function weekOf(s){const d=new Date(s+"T12:00");const k=(d.getDay()+6)%7;const a=new Date(d);a.setDate(d.getDate()-k);const e=new Date(a);e.setDate(a.getDate()+4);return[a,e]}
+function weekOf(s){const d=new Date(s+"T12:00");const k=(d.getDay()+2)%7;const a=new Date(d);a.setDate(d.getDate()-k);const e=new Date(a);e.setDate(a.getDate()+6);return[a,e]}
 async function setDay(){[WS,WE]=weekOf($("day").value);WK=iso(WS);$("wkLbl").textContent="Ҳафта: "+dm(WS)+"–"+dm(WE);
  meta=await dbGet("m",WK)||{items:[],x:[0,0,0,0,0,0,0,0],r:RAHBAR.map(()=>[0,0])};renderAll()}
 const sanaMatn=()=>WS.getMonth()===WE.getMonth()?`${WS.getDate()}-${WE.getDate()} ${OY[WE.getMonth()]}`:`${WS.getDate()} ${OY[WS.getMonth()]}-${WE.getDate()} ${OY[WE.getMonth()]}`;
@@ -397,7 +397,33 @@ $("day").value=iso(new Date());$("day").onchange=setDay;
 const askPersist=async()=>{try{if(navigator.storage&&navigator.storage.persist){window.__pers=(await navigator.storage.persisted())||(await navigator.storage.persist());}}catch(e){}};askPersist();document.addEventListener("click",askPersist);
 try{$("galOn").checked=galOn();$("galOn").onchange=e=>{try{localStorage.setItem("gal",e.target.checked?"1":"0")}catch(x){}}}catch(e){}
 if("serviceWorker" in navigator&&location.protocol.startsWith("http"))navigator.serviceWorker.register("sw.js");
-setDay().catch(e=>toast("Хотира очилмади: "+e.message,false));
+
+// ---------- эски (душанба–жума) ҳафталарни жума–пайшанбага кўчириш ----------
+async function migrateWeeks(){
+ try{if(localStorage.getItem("wkFri")==="1")return}catch(e){}
+ const keys=await tx("m","readonly",o=>o.getAllKeys())||[];
+ for(const K of keys){
+  if(new Date(K+"T12:00").getDay()===5)continue;
+  const om=await dbGet("m",K);if(!om){continue}
+  const cache={};
+  const tgt=async T=>cache[T]||(cache[T]=await dbGet("m",T)||{items:[],x:[0,0,0,0,0,0,0,0],r:RAHBAR.map(()=>[0,0])});
+  for(const it of (om.items||[])){
+   const T=iso(weekOf(it.date||K)[0]);const tm=await tgt(T);
+   let n=it.n;if(tm.items.some(j=>j.n===n))n=tm.items.reduce((m,j)=>Math.max(m,j.n),0)+1;
+   const nf=[];
+   for(const f of it.files){const nn=n===it.n?f:f.replace(new RegExp("^"+it.n+"(?=[^0-9])"),String(n));
+    const b=await dbGet("f",K+"|"+f);if(b!=null){await dbPut("f",T+"|"+nn,b);await dbDel("f",K+"|"+f)}nf.push(nn)}
+   tm.items.push(Object.assign({},it,{n,files:nf}));
+  }
+  const T0=iso(weekOf(K)[0]);const tm=await tgt(T0);
+  (om.x||[]).forEach((v,i)=>tm.x[i]=(+tm.x[i]||0)+(+v||0));
+  (om.r||[]).forEach((p,i)=>{if(!tm.r[i])tm.r[i]=[0,0];(p||[]).forEach((v,j)=>tm.r[i][j]=(+tm.r[i][j]||0)+(+v||0))});
+  for(const T in cache){cache[T].items.sort((a,b)=>a.n-b.n);await dbPut("m",T,cache[T])}
+  await dbDel("m",K);
+ }
+ try{localStorage.setItem("wkFri","1")}catch(e){}
+}
+migrateWeeks().catch(e=>toast("Кўчиришда хато: "+e.message,false)).then(()=>setDay()).catch(e=>toast("Хотира очилмади: "+e.message,false));
 </script>
 </body>
 </html>
